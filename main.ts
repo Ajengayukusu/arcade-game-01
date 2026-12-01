@@ -6,6 +6,13 @@
 // library. It never deletes the output directory itself: it creates it when missing and
 // clears only what is inside it, one entry at a time, so a mounted /output stays mounted.
 //
+// Mounted-output rule: on the grader, /output is a separately mounted volume and this
+// program runs as an unprivileged user, so removing the directory itself (rmSync on the
+// output path, or rmtree of it) fails with EPERM and rejects the entry. The only safe
+// shape is mkdir first, then remove each entry inside the directory, never the
+// directory. clearOutputContents below is the single place that does the clearing, and
+// every future change to the hand-in must keep that shape.
+//
 // Serve the game locally with `node serve.ts`, then open http://localhost:8080.
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
@@ -22,8 +29,19 @@ const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 // Create the output directory when it is missing, then clear only its contents, one
 // entry at a time. The directory itself is never removed: on the grader it is a mount.
 mkdirSync(out, { recursive: true });
-for (const entry of readdirSync(out)) {
-  rmSync(join(out, entry), { recursive: true, force: true });
+clearOutputContents(out);
+
+/**
+ * Remove every entry inside the output directory, one at a time, and leave the
+ * directory itself standing. The grader mounts the output directory as its own volume
+ * and runs this program without the rights to remove that mount point, so deleting the
+ * directory itself would fail with EPERM and reject the entry; deleting only its
+ * contents is the safe shape and the only thing this helper ever does.
+ */
+function clearOutputContents(dir: string): void {
+  for (const entry of readdirSync(dir)) {
+    rmSync(join(dir, entry), { recursive: true, force: true });
+  }
 }
 
 cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
